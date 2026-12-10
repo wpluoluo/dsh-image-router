@@ -1,109 +1,124 @@
 # dsh-image-router
 
-多模态生成路由器：对外三个工具，对内每个工具各有一条「按优先级降级」的通道链。
+多平台生图 / 视频 / 音频路由器。**一家服务一个文件，装卸只改文件名。**
 
-| 工具 | 通道链 | 状态 |
-|---|---|---|
-| `generate_image` | 云 API（OpenAI 兼容）→ 千问办公 → 豆包 → WorkBuddy → ComfyUI | ✅ 千问办公 / 豆包实测出图 |
-| `generate_video` | 千问办公 → 豆包 | ✅ 千问办公实测出视频链路 |
-| `generate_audio` | 千问办公 → 豆包 | ✅ 千问办公支持音乐 |
+被 OpenAI 兼容中转站、Google Gemini、火山方舟、阿里百炼、可灵、千问办公、豆包、WorkBuddy、本地 ComfyUI 九类能力统一成一个入口，
+对外提供三个工具：`generate_image` / `generate_video` / `generate_audio`。
 
-产物目录：图片 `~/Pictures/dsh-image-router`、视频 `~/Videos/dsh-image-router`、音频 `~/Music/dsh-image-router`。
+## 能力矩阵
 
-## 各通道能力矩阵
+| Provider | 图片 | 视频 | 音频 | 鉴权 | 计费 |
+|---|:--:|:--:|:--:|---|---|
+| `openai-images` | ✅ | | | Bearer / api-key | 按张 |
+| `gemini` | ✅ | ✅ | ✅ | `x-goog-api-key` | 按张 / 按秒 |
+| `volcengine` | | ✅ | | Bearer | 按秒 |
+| `volcengine-tts` | | | ✅ | `Bearer;token` + appid | 按秒 |
+| `dashscope` | | ✅ | | Bearer + `X-DashScope-Async` | 按秒 |
+| `dashscope-tts` | | | ✅ | Bearer | 按秒 |
+| `kling` | | ✅ | | ak/sk 签 JWT | 按秒 |
+| `qianwen` | ✅ | ✅ | ✅ | 本机客户端 | 免费 |
+| `doubao` | ✅ | ✅ | ✅ | 本机客户端 | 免费 |
+| `workbuddy` | ✅ | | | 本机客户端 | 积分 |
+| `comfyui` | ✅ | ✅ | | 本地服务 | 免费 |
 
-| 通道 | 图片 | 视频 | 音频 | 依赖 |
-|---|---|---|---|---|
-| `relay` 云 API | ✅ | ❌ | ❌ | 任意兼容 OpenAI `/images/generations` 的服务；要 baseUrl + apiKey |
-| `qianwen` 千问办公 | ✅ | ✅ | ✅ | 千问办公已登录；插件会带调试口重启它 |
-| `doubao` 豆包 | ✅ | ✅ | ✅ | 豆包已登录；插件会带调试口重启它 |
-| `workbuddy` | ✅ | ❌ | ❌ | WorkBuddy；**按积分计费** |
-| `comfyui` | ✅ | ❌ | ❌ | 本地 ComfyUI 在 8188 |
+图片走 OpenAI 协议的 5 家（含 Azure、兼容模式、中转）自动识别；视频四家各有参数约束，路由会自动映射。
 
-> Qoder 通道已移除：它内置的 VideoGen 是按量计费且提交后不可取消，用户已决定不使用该路线。
+## 快速开始
 
-## relay 通道（OpenAI 兼容）
+### 命令行
 
-插件不绑定任何具体服务商。填好地址和密钥就能出图：
+```bash
+# 体检：平台、能力档位、各通道就绪状态、缺什么
+node scripts/imagegen.mjs --doctor
+
+# 出图
+node scripts/imagegen.mjs --kind image --prompt "主体 + 细节 + 风格 + 光影 + 构图"
+
+# 视频（首帧图生视频）
+node scripts/imagegen.mjs --kind video --prompt "海浪拍打礁石" --first-frame cover.png --duration 8
+
+# 音频
+node scripts/imagegen.mjs --kind audio --prompt "欢迎使用本系统" --voice Kore
+
+# 批量（CSV 第一列 prompt，可选 size/count/style 列）
+node scripts/imagegen.mjs --jobs 文案.csv --concurrency 2 --budget 30
+```
+
+### DSH 会话内
+
+装上插件后直接用工具：`generate_image` / `generate_video` / `generate_audio`。
+
+## 凭据
+
+云 API 只认协议、不认厂商。填进 `relay.config.json` 或环境变量即可：
 
 ```json
-// <插件目录>/relay.config.json
-{
-  "baseUrl": "https://你的服务商/v1",
-  "apiKey": "sk-...",
-  "model": "你的模型名"
-}
+{ "baseUrl": "https://api.openai.com/v1", "apiKey": "sk-…", "model": "gpt-image-1" }
 ```
 
-解析顺序（第一个有 apiKey 的生效）：
+可灵额外需要 `accessKey` + `secretKey`（签 JWT）；火山语音需要 `appKey`（appid）+ `apiKey`。
+凭据解析顺序：插件配置 → `relay.config.json` → 环境变量 → `secrets/.env.agent.local` → `~/.qoder/secrets/image-gen.env`。
+密钥只在内存流转，不进日志、不进返回值。
 
-1. `cordis.patch.yml` 里的 `relay.baseUrl / apiKey / model`
-2. 插件目录下的 `relay.config.json`（本地私有，不进仓库）
-3. 环境变量 `GPT_IMAGE_BASE_URL / GPT_IMAGE_API_KEY / GPT_IMAGE_MODEL`
-4. 从 cwd 逐级向上 `secrets/.env.agent.local`
-5. `~/.qoder/secrets/image-gen.env`
-
-密钥只在内存流转，不写日志、不进返回值。
-
-## 千问办公通道（CDP）
-
-千问办公内置 `qwenwork_router`（服务端托管能力，覆盖 Qwen Image、Seedance、Music 等），
-但**没有对外 HTTP API**，所以接入方式与豆包相同：附着调试口 → 注入提示词 → 点发送 → 从 agent 工作区收产物。
-
-- 默认调试口 **19226**。可执行文件自动找：config.exe → 运行中进程的 ExecutablePath → 扫安装目录取最新版本目录。
-- 没调试口时用 **WMI**（`Win32_Process.Create`）拉起。不能用 `spawn({detached})`——在 DSH 这类受管进程下会被连带回收。
-- 交互选择器：`button[aria-label="新任务"]` → `[contenteditable="true"]` 注入 → `button[aria-label="发送消息"]`。
-- **产物落盘**：`%USERPROFILE%\.qwenworkcn\workspace\<YYYY-MM-DD>\<chatId>\outputs\<文件名>`。
-  每次新任务换 chatId，所以用「发送前 / 发送后」集合差集取新文件最可靠。
-- 实测：1024×1024 单张约 2 分 40 秒，产物约 2 MB。
-
-## 豆包通道（CDP）
-
-- 默认端口 **19222**。
-- 生图前必须先选中内置「即梦」插件（`ensureJimeng`），否则会退化成文本模型、白等超时。
-- 提示词末尾必须附 `MANDATE`（不要反问、缺的参数自行设定），否则它会先反问一堆问题。
-- 产物在 `~/DoubaoWork/chats/<日期>/<会话>/`；超时后从聊天页 `<img>` 兜底抓取。
-- ⚠️ 它写的是 **JPEG 字节但文件名 .png**，所以一律按 magic bytes 判类型。
-
-## WorkBuddy 通道（CDP）
-
-- 默认端口 **19224**。
-- 启动有硬约束：必须经 `explorer.exe` 打开带调试口的 `.lnk`，直接拉起会秒退。
-- `execCommand` 对它无效，必须用 CDP 原生 `Input.insertText`。
-- 结果以 `blob:` URL 挂在 DOM 上，要在页面内 `fetch` 再分块 base64 传出。
-- ⚠️ **按积分计费**，单张约 5–10 积分。额度不足时上游返回 429——这是额度问题，不是链路坏了。
-
-## ComfyUI 通道
-
-- 默认 `http://127.0.0.1:8188`，`POST /prompt` → `GET /history/<id>` → `GET /view`。
-- 工作流默认 `D:/Comfy-Desktop/ComfyUI-Batch/workflows/z-image-turbo-batch-api.json`，只替换正向提示词与宽高。
-
-## 一个反复出现的坑：别信扩展名
-
-豆包会把 JPEG 字节写成 `.png`。附件服务按声明类型校验，不匹配就整个拒收
-（`Declared image type does not match its bytes`）。所以 `sniffImageType()` 一律按 magic bytes 判类型。
-
-## 改代码之后
-
-插件是 `link:` 进 profile 的（junction），改文件即改源码。
-但**运行中的宿主会缓存 ESM 模块**（HMR 的 `root: []` 不监听模块文件），
-所以改完要**重启 DSH** 才生效。
-
-## 文件
+## 架构
 
 ```
-package.json            声明 dsh.bundle + peer 依赖
-cordis.patch.yml        bundle 层：一个 row，带 orders 与各通道 config
-relay.config.json       本地凭据（baseUrl / apiKey / model），不进仓库
-lib/index.js            三个工具 + 路由器 + sniffImageType
-lib/relay.mjs           通道：OpenAI 兼容云 API
-lib/qianwen-cdp.mjs     通道：千问办公（CDP，图/视频/音频）
-lib/doubao-cdp.mjs      通道：豆包（CDP，图/视频/音频）
-lib/workbuddy-cdp.mjs   通道：WorkBuddy（CDP）
-lib/comfyui.mjs         通道：本地 ComfyUI
+adapters/          对外形态（DSH 工具 / CLI）
+   ↓
+index.mjs          统一门面，adapter 只依赖这里
+   ↓
+core/
+  contract.mjs     Provider 契约 + 错误分类
+  registry.mjs     自动发现 providers/
+  router.mjs       试通道、降级、记账
+  policy.mjs       选路策略（省钱 / 质量 / 跳过宿主）
+   ↓
+providers/         一家一个文件，符合契约即插即用
+features/          与通道无关的能力（14 个）
 ```
 
-## 与技能的关系
+详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-`~/.dsh/skills/image-router/` 是同一套通道实现的**技能封装**，可上架到千问办公 / WorkBuddy / Qoder 的技能市场。
-它比插件多一层**宿主探测**（`scripts/detect-host.mjs`）：在哪个平台的壳里就用谁的内置能力，绝不自己调自己。
+## 装卸一家能力
+
+```bash
+cp mycloud.mjs lib/providers/        # 装上
+node scripts/imagegen.mjs --disable mycloud   # 停用（改后缀，代码还在）
+node scripts/imagegen.mjs --enable mycloud    # 启用
+rm lib/providers/mycloud.mjs         # 卸载
+node scripts/imagegen.mjs --providers # 看现状
+```
+
+新增一家只需导出符合契约的对象，不改路由、不改注册。写法见 [docs/EXTENDING.md](docs/EXTENDING.md)。
+
+## 特性
+
+- **宿主感知**：在千问办公 / 豆包 / Qoder / WorkBuddy 里跑时用宿主自身能力，不走 CDP 回头调它自己
+- **硬件闸门**：读实际显存判断本地能跑哪个模型，跑不动的不推荐
+- **标记改图**：用户在图上圈出要改的位置，解析成坐标 + 标记图一起交给模型
+- **文字验收**：中文海报生成后用系统 OCR 逐字比对，抓错别字和乱码
+- **视频后期**：拼接、转场、字幕、配乐、改比例（ffmpeg）
+- **成本控制**：跑前算总价，超预算自动停
+- **交付规范**：15 个尺寸预设（公众号首图 / A3 印刷 / 小红书…），按规范命名落盘
+- **批量一致性**：并发、断点续跑、统一风格前缀 + 参考图 + 种子
+- **缓存**：同样请求不重复计费
+
+## 自检
+
+```bash
+node selftest.mjs
+```
+
+检查模块可加载、Provider 契约完整、无裸硬编码路径、无 ESM 里的 `require`、不依赖可能为空的环境变量。上架前必须全绿。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 分层、数据流、目录约定 |
+| [docs/EXTENDING.md](docs/EXTENDING.md) | 新增能力 / 新增产物类型 / 上架打包 |
+| [docs/SKILL-PACKAGING.md](docs/SKILL-PACKAGING.md) | 打包成技能包、各平台市场清单字段 |
+
+## 许可
+
+MIT
