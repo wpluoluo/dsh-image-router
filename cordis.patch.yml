@@ -1,0 +1,45 @@
+# dsh-image-router bundle layer.
+# 一个 row：注册 generate_image / generate_video / generate_audio 三个工具。
+# 每个工具内部各有一条按优先级降级的通道链。
+- insert:
+    - id: image-router
+      name: 'dsh-image-router'
+      config:
+        # 每个产物类型的通道优先级（auto 模式按此顺序尝试）
+        orders:
+          image: [relay, qianwen, doubao, workbuddy, comfyui]
+          video: [qianwen, doubao]
+          audio: [qianwen, doubao]
+        # 云 API：任何兼容 OpenAI /images/generations 的服务。
+        # 这里留空即可 —— 实际地址与密钥请写到插件目录的 relay.config.json，
+        # 或设环境变量 GPT_IMAGE_BASE_URL / GPT_IMAGE_API_KEY / GPT_IMAGE_MODEL。
+        relay:
+          baseUrl: ''
+          apiKey: ''
+          model: ''
+        # 千问办公（CDP）。不填 exe 时会自动扫安装目录里最新的版本目录。
+        qianwen:
+          cdpPort: 19226
+          # exe: 'F:/软件/QwenWorkCN/2.3.4-26113001/QwenWorkCN.exe'
+          # relaunch: false          # 设 false 则不杀重启千问办公（没调试口时直接报错）
+          imageTimeoutSec: 420
+          videoTimeoutSec: 900
+          audioTimeoutSec: 600
+        # 豆包桌面端（CDP）
+        doubao:
+          cdpPort: 19222
+          # relaunch: false
+          imageTimeoutSec: 240
+          videoTimeoutSec: 900
+          audioTimeoutSec: 600
+        # WorkBuddy（CDP）
+        workbuddy:
+          cdpPort: 19224
+        # 本地 ComfyUI
+        comfyui:
+          baseUrl: 'http://127.0.0.1:8188'
+          # 全部留空 = 自动探测，换台机器不用改：
+          #   installDir → 环境变量 COMFYUI_HOME → 运行中进程 → 常见安装路径
+          #   workflow   → 自动在 ComfyUI 附近找 API 格式工作流
+          installDir: ''
+          workflow: ''

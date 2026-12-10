@@ -1,0 +1,6 @@
+node_modules/
+relay.config.json
+*.log
+*.bak
+*.orig
+docs/_scratch/
